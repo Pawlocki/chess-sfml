@@ -1,13 +1,12 @@
 #include <iostream>
-#include <string>
-#include "game/Game.hpp"
-#include "gui/sfml.hpp"
 
-using namespace std;
+import chess.board;
+import chess.pieces;
+import chess.game_state;
+import chess.terminal;
 
-int main()
-{
-    Game game;
+int main() {
+    Board board;
 
-    return startSfmlWindow(game);
+    Terminal::print_board(board);
 }

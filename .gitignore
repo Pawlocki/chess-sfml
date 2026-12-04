@@ -1,5 +1,8 @@
-*.exe
+/build/
+/.clice/
+/.cache/
+/gcm.cache/
 *.o
 *.obj
-*.out
-.vscode/
+*.pcm
+*.exe
