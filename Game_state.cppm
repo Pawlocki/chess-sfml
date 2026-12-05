@@ -9,4 +9,6 @@ export class GameState {
 
   public:
     GameState();
+    void move_has_been_made();
+    Color get_side_to_move() const;
 };

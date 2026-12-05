@@ -24,8 +24,7 @@ export class Board {
 
   public:
     Board();
-    const Piece get_piece_from_squares() const;
     const Piece *piece_at(Square) const;
     void move_piece(Move);
-    std::optional<Color> color_at(const Square&) const;
+    std::optional<Color> color_at(const Square &) const;
 };
