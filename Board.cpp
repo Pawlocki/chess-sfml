@@ -1,7 +1,7 @@
 module;
 #include <memory>
 #include <optional>
-#include <string>
+#include <utility>
 
 module chess.board;
 
@@ -10,14 +10,24 @@ import chess.pieces;
 
 Board::Board() { setup_starting_position(); }
 
-const Piece *Board::piece_at(Square square) const {
-    return cells[square.row][square.column].get();
+Board::Board(const Board &obj) {
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+            Square current{i, j};
+            const Piece *current_piece = obj.piece_at(current);
+            if (current_piece != nullptr) {
+                cells[i][j] = std::make_unique<Piece>(*current_piece);
+            }
+        }
+    }
 }
+
+const Piece *Board::piece_at(Square square) const { return cells[square.row][square.column].get(); }
 
 void Board::setup_starting_position() {
     constexpr PieceType row_of_pieces[8]{PieceType::Rook,   PieceType::Knight, PieceType::Bishop,
-                               PieceType::Queen,  PieceType::King,   PieceType::Bishop,
-                               PieceType::Knight, PieceType::Rook};
+                                         PieceType::Queen,  PieceType::King,   PieceType::Bishop,
+                                         PieceType::Knight, PieceType::Rook};
 
     for (int column = 0; column < 8; column++) {
         this->cells[0][column] = std::make_unique<Piece>(row_of_pieces[column], Color::White);
@@ -40,12 +50,11 @@ std::optional<Color> Board::color_at(const Square &square) const {
 void Board::move_piece(Move move) {
     if (piece_at(move.from) == nullptr) {
         return;
-    } 
-    
+    }
+
     if (color_at(move.from) == color_at(move.to)) {
         return;
     }
 
     cells[move.to.row][move.to.column] = std::move(cells[move.from.row][move.from.column]);
 }
-
