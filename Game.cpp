@@ -2,6 +2,7 @@ module;
 #include <cstdlib>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 module chess.game;
@@ -134,6 +135,10 @@ bool Game::is_pawn_move_valid(const Move &move) const {
             std::abs(col_diff) == 1) {
             return true;
         }
+    } else if (en_passant_target != std::nullopt && move.to.column == en_passant_target->column &&
+               move.to.row == en_passant_target->row && row_diff == direction &&
+               std::abs(col_diff) == 1) {
+        return true;
     }
 
     return false;
@@ -228,16 +233,61 @@ bool Game::is_queen_move_valid(const Move &move) const {
     }
 }
 
+bool Game::is_castle_valid(const Move &move) const {
+    const Color color = board.piece_at(move.from)->get_color();
+    const int starting_row = color == Color::White ? 0 : 7;
+
+    if (move.from.row != starting_row || move.from.column != 4 || move.to.row != starting_row) {
+        return false;
+    }
+
+    if (move.to.column != 6 && move.to.column != 2) {
+        return false;
+    }
+
+    const bool kingside = move.to.column == 6;
+    const CastlingRights rights = game_state.get_castling_rights(color);
+    const bool has_castling_right = kingside ? rights.kingside : rights.queenside;
+
+    if (!has_castling_right) {
+        return false;
+    }
+
+    const int rook_column = kingside ? 7 : 0;
+    const Piece *rook = board.piece_at(Square{starting_row, rook_column});
+
+    if (rook == nullptr || rook->get_type() != PieceType::Rook || rook->get_color() != color) {
+        return false;
+    }
+
+    const int direction = kingside ? 1 : -1;
+    for (int column = move.from.column + direction; column != rook_column; column += direction) {
+        if (board.piece_at(Square{starting_row, column}) != nullptr) {
+            return false;
+        }
+    }
+
+    if (is_square_attacked_by_opponent(move.from, color, board)) {
+        return false;
+    }
+
+    const Square crossing_square{starting_row, move.from.column + direction};
+    return !is_square_attacked_by_opponent(crossing_square, color, board);
+}
+
 bool Game::is_king_move_valid(const Move &move) const {
     const int row_diff = move.to.row - move.from.row;
     const int col_diff = move.to.column - move.from.column;
 
-    if (std::abs(row_diff) > 1 || std::abs(col_diff) > 1) {
-        return false;
-    }
-
     const Piece *target_piece = board.piece_at(move.to);
     const Piece *king = board.piece_at(move.from);
+
+    if (std::abs(row_diff) > 1 || std::abs(col_diff) > 1) {
+        if (row_diff == 0 && std::abs(col_diff) == 2) {
+            return is_castle_valid(move);
+        }
+        return false;
+    }
 
     if (target_piece != nullptr && king->get_color() == target_piece->get_color()) {
         return false;
@@ -246,27 +296,83 @@ bool Game::is_king_move_valid(const Move &move) const {
     return true;
 }
 
-bool Game::try_move(Move move) {
+void Game::revoke_castling_right_for_rook(Color color, Square square) {
+    const int starting_row = color == Color::White ? 0 : 7;
+
+    if (square.row != starting_row) {
+        return;
+    }
+
+    if (square.column == 0) {
+        game_state.revoke_castling_right(color, CastlingSide::Queenside);
+    } else if (square.column == 7) {
+        game_state.revoke_castling_right(color, CastlingSide::Kingside);
+    }
+}
+
+void Game::update_castling_rights(const Move &move) {
+    const Piece *moving_piece = board.piece_at(move.from);
+    const Piece *captured_piece = board.piece_at(move.to);
+    const Color color = moving_piece->get_color();
+
+    if (moving_piece->get_type() == PieceType::King) {
+        game_state.revoke_castling_right(color, CastlingSide::Kingside);
+        game_state.revoke_castling_right(color, CastlingSide::Queenside);
+    } else if (moving_piece->get_type() == PieceType::Rook) {
+        revoke_castling_right_for_rook(color, move.from);
+    }
+
+    if (captured_piece != nullptr && captured_piece->get_type() == PieceType::Rook) {
+        revoke_castling_right_for_rook(captured_piece->get_color(), move.to);
+    }
+}
+
+void Game::update_en_passant_target(const Move &move) {
+    const Piece *moving_piece = board.piece_at(move.from);
+
+    if (moving_piece->get_type() == PieceType::Pawn && std::abs(move.from.row - move.to.row) == 2) {
+        en_passant_target = Square{(move.from.row + move.to.row) / 2, move.from.column};
+    } else {
+        en_passant_target.reset();
+    }
+}
+
+bool Game::requires_promotion(const Move &move) const {
+    const Piece *moving_piece = board.piece_at(move.from);
+
+    if (moving_piece == nullptr) {
+        return false;
+    }
+
+    const Color color = moving_piece->get_color();
+
+    const int promotion_row = color == Color::White ? 7 : 0;
+
+    return (moving_piece->get_type() == PieceType::Pawn && move.to.row == promotion_row);
+}
+
+std::optional<MoveKind> Game::validate_move(const Move &move,
+                                            std::optional<PieceType> promotion) const {
     if (move.from.row > 7 || move.from.row < 0 || move.from.column > 7 || move.from.column < 0 ||
         move.to.column > 7 || move.to.column < 0 || move.to.row > 7 || move.to.row < 0) {
-        return false;
+        return std::nullopt;
     }
 
     const Piece *moving_piece = board.piece_at(move.from);
     const Piece *piece_at_destination = board.piece_at(move.to);
 
     if (moving_piece == nullptr) {
-        return false;
+        return std::nullopt;
     }
 
     if (moving_piece->get_color() != game_state.get_side_to_move()) {
-        return false;
+        return std::nullopt;
     }
 
     if (piece_at_destination != nullptr) {
         if (moving_piece->get_color() == piece_at_destination->get_color() ||
             piece_at_destination->get_type() == PieceType::King) {
-            return false;
+            return std::nullopt;
         }
     }
 
@@ -274,71 +380,145 @@ bool Game::try_move(Move move) {
 
     switch (moving_piece->get_type()) {
     case PieceType::Rook:
-        if (is_rook_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_rook_move_valid(move);
         break;
     case PieceType::Knight:
-        if (is_knight_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_knight_move_valid(move);
         break;
     case PieceType::Bishop:
-        if (is_bishop_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_bishop_move_valid(move);
         break;
     case PieceType::King:
-        if (is_king_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_king_move_valid(move);
         break;
     case PieceType::Queen:
-        if (is_queen_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_queen_move_valid(move);
         break;
     case PieceType::Pawn:
-        if (is_pawn_move_valid(move)) {
-            is_piece_move_valid = true;
-        };
+        is_piece_move_valid = is_pawn_move_valid(move);
     }
 
-    if (is_piece_move_valid) {
-        Board temp_board = board;
-        temp_board.move_piece(move);
+    if (!is_piece_move_valid) {
+        return std::nullopt;
+    }
 
-        for (int i = 0; i < 8; i++) {
-            for (int j = 0; j < 8; j++) {
-                Square current_square{i, j};
-                const Piece *current_piece = temp_board.piece_at(current_square);
+    if (requires_promotion(move) != promotion.has_value()) {
+        return std::nullopt;
+    }
 
-                if (current_piece == nullptr) {
-                    continue;
+    if (promotion && *promotion != PieceType::Queen && *promotion != PieceType::Rook &&
+        *promotion != PieceType::Bishop && *promotion != PieceType::Knight) {
+        return std::nullopt;
+    }
+
+    MoveKind move_kind{MoveKind::Normal};
+
+    const int row_diff = move.to.row - move.from.row;
+    const int col_diff = move.to.column - move.from.column;
+
+    if (moving_piece->get_type() == PieceType::King && move.to.row == move.from.row &&
+        std::abs(move.to.column - move.from.column) == 2) {
+        move_kind = MoveKind::Castle;
+    } else if (moving_piece->get_type() == PieceType::Pawn && std::abs(row_diff) == 1 &&
+               std::abs(col_diff) == 1 && piece_at_destination == nullptr) {
+        move_kind = MoveKind::EnPassant;
+    }
+    Board temp_board = board;
+    temp_board.move_piece(move, move_kind, promotion);
+
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+            Square current_square{i, j};
+            const Piece *current_piece = temp_board.piece_at(current_square);
+
+            if (current_piece == nullptr) {
+                continue;
+            }
+
+            const Color current_piece_color = current_piece->get_color();
+
+            if (current_piece->get_type() == PieceType::King &&
+                current_piece_color == moving_piece->get_color()) {
+                if (is_square_attacked_by_opponent(current_square, current_piece_color,
+                                                   temp_board)) {
+                    return std::nullopt;
                 }
+                return move_kind;
+            }
+        }
+    }
+    return std::nullopt;
+}
 
-                const Color current_piece_color = current_piece->get_color();
+bool Game::has_legal_move() const {
+    const Color side = game_state.get_side_to_move();
 
-                if (current_piece->get_type() == PieceType::King &&
-                    current_piece_color == moving_piece->get_color()) {
+    for (int from_row = 0; from_row < 8; ++from_row) {
+        for (int from_column = 0; from_column < 8; ++from_column) {
+            const Square from{from_row, from_column};
+            const Piece *piece = board.piece_at(from);
 
-                    if (!is_square_attacked_by_opponent(current_square, current_piece_color,
-                                                        temp_board)) {
-                        board.move_piece(move);
-                        game_state.move_has_been_made();
+            if (piece == nullptr || piece->get_color() != side) {
+                continue;
+            }
+
+            for (int to_row = 0; to_row < 8; ++to_row) {
+                for (int to_column = 0; to_column < 8; ++to_column) {
+                    const Move move{from, Square{to_row, to_column}};
+                    std::optional<PieceType> promotion;
+
+                    if (requires_promotion(move)) {
+                        promotion = PieceType::Queen;
+                    }
+
+                    if (validate_move(move, promotion)) {
                         return true;
-                    } else {
-                        return false;
                     }
                 }
             }
         }
     }
+
     return false;
 }
 
-const Board& Game::get_board() const
-{
-    return board;
+GameStatus Game::get_status() const {
+    if (has_legal_move()) {
+        return GameStatus::InProgress;
+    }
+
+    const Color side = game_state.get_side_to_move();
+
+    for (int row = 0; row < 8; ++row) {
+        for (int column = 0; column < 8; ++column) {
+            const Square square{row, column};
+            const Piece *piece = board.piece_at(square);
+
+            if (piece != nullptr && piece->get_type() == PieceType::King &&
+                piece->get_color() == side) {
+                return is_square_attacked_by_opponent(square, side, board) ? GameStatus::Checkmate
+                                                                           : GameStatus::Stalemate;
+            }
+        }
+    }
+
+    throw std::logic_error("The side to move has no king");
 }
 
+Color Game::get_side_to_move() const { return game_state.get_side_to_move(); }
+
+bool Game::try_move(Move move, std::optional<PieceType> promotion) {
+    const auto move_kind = validate_move(move, promotion);
+
+    if (!move_kind) {
+        return false;
+    }
+
+    update_en_passant_target(move);
+    update_castling_rights(move);
+    board.move_piece(move, *move_kind, promotion);
+    game_state.move_has_been_made();
+    return true;
+}
+
+const Board &Game::get_board() const { return board; }

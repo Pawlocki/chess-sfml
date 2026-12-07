@@ -1,6 +1,6 @@
 #include <iostream>
-#include <string>
 #include <optional>
+#include <string>
 
 import chess.board;
 import chess.pieces;
@@ -28,11 +28,35 @@ int main() {
             continue;
         }
 
-        if (!game.try_move(*user_move)) {
+        std::optional<PieceType> promotion;
+
+        if (game.requires_promotion(*user_move)) {
+            promotion = Terminal::prompt_for_promotion_piece();
+            if (!promotion) {
+                break;
+            }
+        }
+
+        if (!game.try_move(*user_move, promotion)) {
             Terminal::print_illegal_move();
             continue;
         }
 
         Terminal::print_board(game.get_board());
+
+        const GameStatus status = game.get_status();
+
+        if (status == GameStatus::Checkmate) {
+            const Color winner =
+                game.get_side_to_move() == Color::White ? Color::Black : Color::White;
+
+            Terminal::print_winner(winner);
+            break;
+        }
+
+        if (status == GameStatus::Stalemate) {
+            Terminal::print_stalemate();
+            break;
+        }
     }
 }

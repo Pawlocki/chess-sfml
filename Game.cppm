@@ -9,10 +9,13 @@ import chess.board;
 import chess.game_state;
 import chess.pieces;
 
+export enum class GameStatus { InProgress, Checkmate, Stalemate };
+
 export class Game {
   private:
     Board board;
     GameState game_state;
+    std::optional<Square> en_passant_target;
     bool is_attacked_at_offsets(const Square &, std::span<const Square>, const Color &, PieceType,
                                 const Board &) const;
     bool is_attacked_along_rays(const Square &, const Color &, const Board &) const;
@@ -22,11 +25,20 @@ export class Game {
     bool is_bishop_move_valid(const Move &) const;
     bool is_knight_move_valid(const Move &) const;
     bool is_queen_move_valid(const Move &) const;
+    bool is_castle_valid(const Move &) const;
+    void revoke_castling_right_for_rook(Color color, Square square);
+    void update_castling_rights(const Move &);
+    void update_en_passant_target(const Move &);
     bool is_king_move_valid(const Move &) const;
+    std::optional<MoveKind> validate_move(const Move &move,
+                                          std::optional<PieceType> promotion) const;
+    bool has_legal_move() const;
 
   public:
     Game();
-    bool try_move(Move);
+    bool try_move(Move, std::optional<PieceType> promotion = std::nullopt);
     const Board &get_board() const;
-    void move_hass_been_made();
+    bool requires_promotion(const Move &) const;
+    GameStatus get_status() const;
+    Color get_side_to_move() const;
 };

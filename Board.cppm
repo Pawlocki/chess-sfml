@@ -17,6 +17,8 @@ export struct Move {
     Square to;
 };
 
+export enum class MoveKind { Normal, Castle, EnPassant };
+
 export class Board {
   private:
     std::unique_ptr<Piece> cells[8][8]{};
@@ -26,6 +28,6 @@ export class Board {
     Board();
     Board(const Board &);
     const Piece *piece_at(Square) const;
-    void move_piece(Move);
+    void move_piece(Move, MoveKind, std::optional<PieceType>);
     std::optional<Color> color_at(const Square &) const;
 };
