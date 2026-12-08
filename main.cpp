@@ -1,13 +1,11 @@
+#include <exception>
 #include <iostream>
-#include <string>
-#include "game/Game.hpp"
-#include "gui/sfml.hpp"
 
-using namespace std;
+import chess.game;
+import chess.gui;
+import chess.engine;
 
-int main()
-{
+int main() {
     Game game;
-
     return startSfmlWindow(game);
 }

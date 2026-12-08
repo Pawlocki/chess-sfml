@@ -1,5 +1,10 @@
-*.exe
+/build/
+/.clice/
+/.cache/
+/gcm.cache/
+/stockfish/
+/stockfish-windows-x86-64-universal.zip
 *.o
 *.obj
-*.out
-.vscode/
+*.pcm
+*.exe
