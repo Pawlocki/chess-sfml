@@ -517,8 +517,11 @@ bool Game::try_move(Move move, std::optional<PieceType> promotion) {
     update_en_passant_target(move);
     update_castling_rights(move);
     board.move_piece(move, *move_kind, promotion);
+    move_history.push_back(PlayedMove{move, promotion});
     game_state.move_has_been_made();
     return true;
 }
+
+const std::vector<PlayedMove> &Game::get_move_history() const { return move_history; }
 
 const Board &Game::get_board() const { return board; }

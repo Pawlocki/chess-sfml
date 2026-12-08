@@ -2,6 +2,7 @@ module;
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 export module chess.game;
 
@@ -11,11 +12,17 @@ import chess.pieces;
 
 export enum class GameStatus { InProgress, Checkmate, Stalemate };
 
+export struct PlayedMove {
+    Move move;
+    std::optional<PieceType> promotion;
+};
+
 export class Game {
   private:
     Board board;
     GameState game_state;
     std::optional<Square> en_passant_target;
+    std::vector<PlayedMove> move_history;
     bool is_attacked_at_offsets(const Square &, std::span<const Square>, const Color &, PieceType,
                                 const Board &) const;
     bool is_attacked_along_rays(const Square &, const Color &, const Board &) const;
@@ -41,4 +48,5 @@ export class Game {
     bool requires_promotion(const Move &) const;
     GameStatus get_status() const;
     Color get_side_to_move() const;
+    const std::vector<PlayedMove> &get_move_history() const;
 };
