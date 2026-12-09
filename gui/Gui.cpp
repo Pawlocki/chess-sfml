@@ -12,8 +12,11 @@ import chess.game;
 import chess.board;
 import chess.pieces;
 import chess.game_state;
+import chess.engine;
 import :layout;
 import :textures;
+
+enum class GameMode { HumanVsHuman, HumanVsComputer };
 
 struct PieceSprite {
     sf::Sprite sprite;
@@ -76,6 +79,76 @@ std::vector<PieceSprite> createPieces(const Board &board, const GameTextures &te
     return pieces;
 }
 
+std::optional<GameMode> choose_game_mode(sf::RenderWindow &window) {
+    sf::Font font;
+    if (!font.openFromFile("C:/Windows/Fonts/segoeui.ttf")) {
+        throw std::runtime_error("Failed to load menu font");
+    }
+
+    const sf::Vector2f center = window.getView().getCenter();
+    const sf::Vector2f button_size{320.f, 64.f};
+    constexpr float gap = 16.f;
+
+    sf::RectangleShape human_button(button_size);
+    sf::RectangleShape computer_button(button_size);
+
+    const float left = center.x - button_size.x / 2.f;
+    human_button.setPosition({left, center.y - button_size.y - gap / 2.f});
+    computer_button.setPosition({left, center.y + gap / 2.f});
+
+    human_button.setFillColor(sf::Color(50, 80, 110));
+    computer_button.setFillColor(sf::Color(50, 80, 110));
+
+    sf::Text human_text(font, L"Graj z drugą osobą", 26);
+    sf::Text computer_text(font, L"Graj z komputerem", 26);
+
+    auto center_label = [](sf::Text &text, const sf::RectangleShape &button) {
+        text.setOrigin(text.getLocalBounds().getCenter());
+        text.setPosition(button.getGlobalBounds().getCenter());
+    };
+
+    center_label(human_text, human_button);
+    center_label(computer_text, computer_button);
+
+    while (window.isOpen()) {
+        while (const auto event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                window.close();
+                return std::nullopt;
+            }
+
+            const auto *key = event->getIf<sf::Event::KeyPressed>();
+            if (key && key->scancode == sf::Keyboard::Scancode::Escape) {
+                window.close();
+                return std::nullopt;
+            }
+
+            const auto *click = event->getIf<sf::Event::MouseButtonPressed>();
+            if (!click || click->button != sf::Mouse::Button::Left) {
+                continue;
+            }
+
+            const auto mouse = window.mapPixelToCoords(click->position);
+
+            if (human_button.getGlobalBounds().contains(mouse)) {
+                return GameMode::HumanVsHuman;
+            }
+            if (computer_button.getGlobalBounds().contains(mouse)) {
+                return GameMode::HumanVsComputer;
+            }
+        }
+
+        window.clear(sf::Color(24, 28, 32));
+        window.draw(human_button);
+        window.draw(computer_button);
+        window.draw(human_text);
+        window.draw(computer_text);
+        window.display();
+    }
+
+    return std::nullopt;
+}
+
 int startSfmlWindow(Game &game) {
     GameTextures textures;
     if (!textures.loadFiles()) {
@@ -85,6 +158,11 @@ int startSfmlWindow(Game &game) {
 
     sf::VideoMode desktopMode = sf::VideoMode::getDesktopMode();
     sf::RenderWindow window(desktopMode, "Chess", sf::State::Fullscreen);
+
+    const auto mode = choose_game_mode(window);
+    if (!mode) {
+        return 0;
+    }
 
     const BoardLayout layout =
         createBoardLayout(desktopMode, textures.boardTexture, textures.whitePawnTexture);
@@ -101,7 +179,15 @@ int startSfmlWindow(Game &game) {
     std::optional<Square> selected;
     GameStatus status = game.get_status();
 
+    std::optional<StockfishEngine> stockfish;
+    if (*mode == GameMode::HumanVsComputer) {
+        stockfish.emplace(L"stockfish/stockfish-windows-x86-64-universal.exe");
+    }
+    const Color computer_color = Color::Black;
+    bool engine_thinking = false;
+
     while (window.isOpen()) {
+
         while (const auto event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 window.close();
@@ -117,6 +203,10 @@ int startSfmlWindow(Game &game) {
             const auto *click = event->getIf<sf::Event::MouseButtonPressed>();
             if (!click || click->button != sf::Mouse::Button::Left ||
                 status != GameStatus::InProgress) {
+                continue;
+            }
+
+            if (stockfish.has_value() && game.get_side_to_move() == computer_color) {
                 continue;
             }
 
@@ -169,6 +259,27 @@ int startSfmlWindow(Game &game) {
 
         if (!window.isOpen()) {
             break;
+        }
+
+        if (stockfish && status == GameStatus::InProgress &&
+            game.get_side_to_move() == computer_color && !engine_thinking) {
+
+            stockfish->request_move(build_uci_position(game.get_move_history()));
+            engine_thinking = true;
+        }
+
+        if (stockfish && engine_thinking) {
+            auto reply = stockfish->try_take_move();
+
+            if (reply) {
+                if (!game.try_move(reply->move, reply->promotion)) {
+                    throw std::runtime_error("Illegal move from Stockfish: " + to_uci_move(*reply));
+                }
+
+                pieces = createPieces(board, textures, layout);
+                status = game.get_status();
+                engine_thinking = false;
+            }
         }
 
         window.clear(sf::Color::Black);
